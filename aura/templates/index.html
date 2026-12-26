@@ -131,39 +131,92 @@
 
         <!-- HOME -->
         <section id="tab-home" class="tab wide">
-          <header class="home-intro">
-            <h1>What do you need to do?</h1>
-            <p>Prepare files for forms, work with PDFs, and edit photos or videos on your computer.</p>
-            <div class="home-search" role="search" aria-label="Find an Aura tool">
-              <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
-              <input id="home-search" type="text" aria-label="Search tools" autocomplete="off" spellcheck="false" placeholder="Try ‘resize photo’ or ‘combine PDFs’">
-              <button class="icon-btn" id="home-search-clear" type="button" aria-label="Clear search" hidden><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+          <header class="home-hero">
+            <div class="home-hero-main">
+              <div class="home-badge">
+                <span class="home-dot" aria-hidden="true"></span>
+                <span>100% local &amp; private · Runs on your computer</span>
+              </div>
+              <h1>What do you want to work on?</h1>
+              <p class="home-sub">Prepare form photos, edit images, process PDFs, and convert or download media — fast, offline-ready, and zero cloud uploads.</p>
+              <div class="home-search" role="search" aria-label="Find an Aura tool">
+                <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+                <input id="home-search" type="text" aria-label="Search tools" autocomplete="off" spellcheck="false" placeholder="Search tools… try ‘background’, ‘compress’, ‘mp3’, or ‘pdf’">
+                <kbd class="home-kbd" id="home-kbd" aria-hidden="true">/</kbd>
+                <button class="icon-btn" id="home-search-clear" type="button" aria-label="Clear search" hidden><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+              </div>
+            </div>
+
+            <div class="home-spotlight" aria-label="Quick actions">
+              <div class="home-spot-label">Popular workflows</div>
+              <div class="home-spot-grid">
+                <button class="spot-card" type="button" data-tab="form-image" data-tone="images">
+                  <span class="spot-ic"><svg class="ic"><use href="#i-upload"/></svg></span>
+                  <b>Form photo &amp; sign</b>
+                  <span>Exact px &amp; KB cap</span>
+                </button>
+                <button class="spot-card" type="button" data-tab="background" data-tone="images">
+                  <span class="spot-ic"><svg class="ic"><use href="#i-background"/></svg></span>
+                  <b>Cutout &amp; backdrop</b>
+                  <span>PNG or solid color</span>
+                </button>
+                <button class="spot-card" type="button" data-tab="media" data-tone="media">
+                  <span class="spot-ic"><svg class="ic"><use href="#i-film"/></svg></span>
+                  <b>Video &amp; audio</b>
+                  <span>Queue, speed, target MB</span>
+                </button>
+                <button class="spot-card" type="button" data-tab="merge" data-tone="pdf">
+                  <span class="spot-ic"><svg class="ic"><use href="#i-merge"/></svg></span>
+                  <b>Merge PDFs</b>
+                  <span>Combine in order</span>
+                </button>
+              </div>
+              <div class="home-tips">
+                <span><kbd>Ctrl+V</kbd> paste screenshots</span>
+                <span>•</span>
+                <span>Chain outputs with <b>Send to…</b></span>
+              </div>
             </div>
           </header>
 
-          <div class="home-filters" role="group" aria-label="Filter tools by category">
-            <button type="button" data-home-filter="all" aria-pressed="true">All tools</button>
-            <button type="button" data-home-filter="images" aria-pressed="false">Photos &amp; forms</button>
-            <button type="button" data-home-filter="pdf" aria-pressed="false">PDFs</button>
-            <button type="button" data-home-filter="media" aria-pressed="false">Video &amp; audio</button>
-            <button type="button" data-home-filter="downloads" aria-pressed="false">Downloads</button>
+          <div class="home-recent" id="home-recent" hidden>
+            <span class="home-recent-label">Recently used</span>
+            <div class="home-recent-list" id="home-recent-list"></div>
+          </div>
+
+          <div class="home-bar">
+            <div class="home-filters" role="group" aria-label="Filter tools by category">
+              <button type="button" data-home-filter="all" aria-pressed="true">All tools <span class="home-pill-count" data-count="all"></span></button>
+              <button type="button" data-home-filter="images" aria-pressed="false">Photos &amp; forms <span class="home-pill-count" data-count="images"></span></button>
+              <button type="button" data-home-filter="pdf" aria-pressed="false">PDFs <span class="home-pill-count" data-count="pdf"></span></button>
+              <button type="button" data-home-filter="media" aria-pressed="false">Video &amp; audio <span class="home-pill-count" data-count="media"></span></button>
+              <button type="button" data-home-filter="downloads" aria-pressed="false">Downloads <span class="home-pill-count" data-count="downloads"></span></button>
+            </div>
           </div>
           <p id="home-search-status" class="home-visually-hidden" role="status"></p>
 
           <div class="home-groups">
             <section class="home-group" data-home-group="images" aria-labelledby="home-images-title">
-              <h2 id="home-images-title">Photos &amp; forms</h2>
+              <div class="home-group-head">
+                <span class="home-group-dot" aria-hidden="true"></span>
+                <h2 id="home-images-title">Photos &amp; forms</h2>
+                <span class="home-group-count">5 tools</span>
+              </div>
               <div class="gallery">
                 {{ home_tool('form-image', 'upload', 'Photo & signature upload', 'Match a form’s exact dimensions, format, and file-size limit.', 'application passport id picture photo resize jpg kb compress crop') }}
-                {{ home_tool('imgresize', 'resize', 'Resize & compress images', 'Change photo dimensions or reduce file size.', 'resize photo passport image smaller jpg png kb') }}
-                {{ home_tool('fileconv', 'format', 'Convert format', 'Convert between image formats or save PDF pages as images.', 'jpg jpeg png webp bmp heic ico favicon word docx photo pdf') }}
-                {{ home_tool('editor', 'image', 'Image editor', 'Crop, rotate, or flip a photo.', 'resize picture flip mirror editing') }}
-                {{ home_tool('background', 'background', 'Remove background', 'Cut out a subject and save it as a transparent PNG.', 'bg erase remove backdrop photo cutout') }}
+                {{ home_tool('imgresize', 'resize', 'Resize & compress images', 'Shrink dimensions, cap KB, inspect EXIF, and strip location data.', 'resize photo passport image smaller jpg png kb exif metadata gps') }}
+                {{ home_tool('fileconv', 'format', 'Convert format', 'Convert between image formats, make favicons, or export PDF pages.', 'jpg jpeg png webp bmp heic ico favicon word docx photo pdf') }}
+                {{ home_tool('editor', 'image', 'Image editor', 'Crop, rotate, flip, or apply B&W document scan cleanup.', 'resize picture flip mirror editing scan bw document') }}
+                {{ home_tool('background', 'background', 'Remove background', 'Cut out the subject as transparent PNG or swap the backdrop color.', 'bg erase remove backdrop photo cutout white passport color') }}
               </div>
             </section>
 
             <section class="home-group" data-home-group="pdf" aria-labelledby="home-pdf-title">
-              <h2 id="home-pdf-title">PDFs</h2>
+              <div class="home-group-head">
+                <span class="home-group-dot" aria-hidden="true"></span>
+                <h2 id="home-pdf-title">PDFs</h2>
+                <span class="home-group-count">8 tools</span>
+              </div>
               <div class="gallery">
                 {{ home_tool('convert', 'convert', 'Create PDF', 'Turn photos and Word files into one PDF.' if docx_support else 'Turn photos into one PDF.', 'convert jpg jpeg png heic image to pdf scan') }}
                 {{ home_tool('merge', 'merge', 'Merge PDFs', 'Combine several PDFs into a single file.', 'join put together combine pdf documents') }}
@@ -177,19 +230,27 @@
             </section>
 
             <section class="home-group" data-home-group="media" aria-labelledby="home-media-title">
-              <h2 id="home-media-title">Video &amp; audio</h2>
+              <div class="home-group-head">
+                <span class="home-group-dot" aria-hidden="true"></span>
+                <h2 id="home-media-title">Video &amp; audio</h2>
+                <span class="home-group-count">10 actions · batch queue</span>
+              </div>
               <div class="gallery">
-                {{ home_tool('media', 'film', 'Video & audio tools', 'Convert, trim, or compress media. Extract audio or make a GIF.', 'mp3 mp4 mkv mov webm wav m4a reduce size mute resize') }}
+                {{ home_tool('media', 'film', 'Video & audio tools', 'Convert, trim, target-MB compress, change speed, rotate, normalize audio, grab frames, or make GIFs.', 'mp3 mp4 mkv mov webm wav m4a reduce size mute resize speed rotate flip frame normalize loudnorm batch queue') }}
               </div>
             </section>
 
             <section class="home-group" data-home-group="downloads" aria-labelledby="home-downloads-title">
-              <h2 id="home-downloads-title">Downloads</h2>
+              <div class="home-group-head">
+                <span class="home-group-dot" aria-hidden="true"></span>
+                <h2 id="home-downloads-title">Downloads</h2>
+                <span class="home-group-count">3 platforms</span>
+              </div>
               <div class="gallery">
                 {% for key, pf in platforms.items() %}
                 {{ home_tool(pf.prefix ~ 'dl', 'download', pf.name ~ ' downloader',
-                  'Save YouTube videos, audio, or playlists.' if key == 'youtube' else 'Save ' ~ pf.name ~ ' videos and Reels.',
-                  'youtube music mp3 playlist' if key == 'youtube' else 'reels download video') }}
+                  'Save YouTube videos, audio, subtitles, or playlists.' if key == 'youtube' else 'Save ' ~ pf.name ~ ' videos and Reels.',
+                  'youtube music mp3 playlist subtitles' if key == 'youtube' else 'reels download video') }}
                 {% endfor %}
               </div>
             </section>
@@ -197,8 +258,8 @@
 
           <div class="home-empty" id="home-empty" hidden>
             <h2>No matching tools</h2>
-            <p>Try a different word or clear your filters.</p>
-            <button class="btn" id="home-reset" type="button">Show all tools</button>
+            <p>Try a different keyword or clear your filters.</p>
+            <button class="btn primary" id="home-reset" type="button">Show all tools</button>
           </div>
         </section>
 
@@ -530,6 +591,7 @@
               <p class="hint" id="form-image-preview-label" hidden></p>
               <div class="actions" id="form-image-result" hidden>
                 <button class="btn primary" id="form-image-save" type="button"><svg class="ic"><use href="#i-download"/></svg>Download image</button>
+                <button class="btn" id="form-image-send-pdf" type="button">Send to Create PDF</button>
               </div>
             </div>
           </div>
@@ -544,9 +606,13 @@
           <div class="dropzone" data-list="ir-list" data-accept="{{ image_accept }}">
             <svg class="ic"><use href="#i-upload"/></svg>
             <p><b>Drop photos here</b> or <label class="link">browse<input type="file" multiple hidden></label></p>
-            <p class="hint">JPG, PNG, WEBP{% if heic_support %}, HEIC (iPhone){% endif %}, BMP, TIFF, GIF</p>
+            <p class="hint">JPG, PNG, WEBP{% if heic_support %}, HEIC (iPhone){% endif %}, BMP, TIFF, GIF · Tip: press Ctrl+V to paste a screenshot</p>
           </div>
           <ul class="file-list" id="ir-list"></ul>
+          <div class="callout" id="ir-meta" hidden>
+            <svg class="ic"><use href="#i-info"/></svg>
+            <div class="callout-body" id="ir-meta-body"></div>
+          </div>
 
           <div class="props">
             <label class="prop"><span class="prop-name">Preset</span>
@@ -601,7 +667,7 @@
         <section id="tab-background" class="tab">
           <div class="page-icon"><svg class="ic"><use href="#i-background"/></svg></div>
           <h1>Remove background</h1>
-          <p class="lead">Cut out the main subject and save it as a transparent PNG. Downloads a model of about 5 MB if needed.</p>
+          <p class="lead">Cut out the main subject as a transparent PNG or replace the backdrop with a solid color. Downloads a model of about 5 MB if needed.</p>
 
           {% if background_support %}
           <div class="dropzone" data-list="background-list" data-accept="{{ image_accept }}" data-single>
@@ -610,8 +676,23 @@
           </div>
           <ul class="file-list" id="background-list"></ul>
 
+          <div class="props">
+            <label class="prop"><span class="prop-name">Background</span>
+              <span class="prop-value">
+                <select id="background-mode">
+                  <option value="">Transparent (PNG)</option>
+                  <option value="#ffffff">White (passport / ID)</option>
+                  <option value="#d8eaff">Light blue</option>
+                  <option value="custom">Custom color…</option>
+                </select>
+                <input type="color" id="background-color" value="#ffffff" hidden aria-label="Custom background color">
+              </span></label>
+          </div>
+
           <div class="actions">
             <button class="btn primary" id="background-run"><svg class="ic"><use href="#i-download"/></svg>Remove &amp; save</button>
+            <button class="btn" id="background-send-form" hidden>Send to Form upload</button>
+            <button class="btn" id="background-send-resize" hidden>Send to Resize</button>
             <span class="status" id="background-status" role="status"></span>
           </div>
           {% else %}
@@ -636,9 +717,11 @@
             <button class="btn ghost" data-ed="fliph" disabled title="Flip horizontal"><svg class="ic"><use href="#i-fliph"/></svg><span>Flip H</span></button>
             <button class="btn ghost" data-ed="flipv" disabled title="Flip vertical"><svg class="ic"><use href="#i-flipv"/></svg><span>Flip V</span></button>
             <button class="btn ghost" data-ed="crop" disabled title="Crop to selection"><svg class="ic"><use href="#i-crop"/></svg><span>Crop</span></button>
+            <button class="btn ghost" data-ed="scan" disabled title="High-contrast document scan cleanup"><span>Scan B&amp;W</span></button>
             <button class="btn ghost" data-ed="reset" disabled title="Undo all changes"><svg class="ic"><use href="#i-reset"/></svg><span>Reset</span></button>
             <span class="spacer"></span>
             <select id="ed-format" aria-label="Save format"><option value="png">PNG</option><option value="jpeg">JPG</option></select>
+            <button class="btn" data-ed="send-form" disabled title="Send edited image to Photo & signature upload">Send to Form</button>
             <button class="btn" data-ed="save" disabled><svg class="ic"><use href="#i-download"/></svg>Download</button>
           </div>
           <div class="editor-stage" id="ed-stage">
@@ -655,10 +738,10 @@
 
           {{ ffmpeg_callout("These tools need it.") }}
 
-          <div class="dropzone" data-list="mv-list" data-accept="{% for e in media_exts %}.{{ e }}{{ ',' if not loop.last }}{% endfor %}" data-single>
+          <div class="dropzone" data-list="mv-list" data-accept="{% for e in media_exts %}.{{ e }}{{ ',' if not loop.last }}{% endfor %}">
             <svg class="ic"><use href="#i-upload"/></svg>
-            <p><b>Drop a video or audio file here</b> or <label class="link">browse<input type="file" hidden></label></p>
-            <p class="hint">MP4, MOV, MKV, WEBM, AVI, MP3, M4A, WAV and more</p>
+            <p><b>Drop one or more video/audio files here</b> or <label class="link">browse<input type="file" multiple hidden></label></p>
+            <p class="hint">MP4, MOV, MKV, WEBM, AVI, MP3, M4A, WAV and more · Multiple files run in a queue</p>
           </div>
           <ul class="file-list" id="mv-list"></ul>
 
@@ -681,7 +764,7 @@
                 <span class="hint">Bitrate is ignored for WAV.</span>
               </span></label>
 
-            <label class="prop" data-ops="trim gif"><span class="prop-name">Start at</span>
+            <label class="prop" data-ops="trim gif frame"><span class="prop-name">Start at</span>
               <span class="prop-value"><input type="text" id="mv-start" placeholder="0:00" value="0:00" class="narrow-num">
                 <span class="hint">Seconds (90) or minutes:seconds (1:30)</span></span></label>
             <label class="prop" data-ops="trim"><span class="prop-name">End at</span>
@@ -704,6 +787,27 @@
               <span class="prop-value">
                 <select id="mv-height">{% for h in max_heights %}<option>{{ h }}</option>{% endfor %}</select>
                 <span class="hint">Never enlarges a smaller video.</span>
+              </span></label>
+            <label class="prop" data-ops="compress"><span class="prop-name">Target size</span>
+              <span class="prop-value">
+                <input type="number" id="mv-targetmb" min="1" max="4096" step="0.5" placeholder="Optional" class="narrow-num">
+                <span class="hint">MB (e.g. 25 for email or Discord). Overrides quality preset.</span>
+              </span></label>
+
+            <label class="prop" data-ops="speed"><span class="prop-name">Speed</span>
+              <span class="prop-value">
+                <select id="mv-speed">{% for s in speed_options %}<option value="{{ s }}"{% if s == '1.5' %} selected{% endif %}>{{ s }}×</option>{% endfor %}</select>
+                <span class="hint">Adjusts both video and audio together.</span>
+              </span></label>
+
+            <label class="prop" data-ops="rotate"><span class="prop-name">Transform</span>
+              <span class="prop-value">
+                <select id="mv-direction">{% for k, v in rotate_options.items() %}<option value="{{ k }}">{{ v[0] }}</option>{% endfor %}</select>
+              </span></label>
+
+            <label class="prop" data-ops="frame"><span class="prop-name">Image format</span>
+              <span class="prop-value">
+                <select id="mv-framefmt">{% for f in frame_formats %}<option value="{{ f }}">{{ f | upper }}</option>{% endfor %}</select>
               </span></label>
 
             <label class="prop" data-ops="gif"><span class="prop-name">Length</span>

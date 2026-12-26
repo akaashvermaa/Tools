@@ -11,8 +11,7 @@ __pycache__/
 .coverage
 htmlcov/
 
-# Local test files and temporary text files at the project root
-/tests/
+# Temporary text files at the project root
 /*.txt
 
 # Downloaded helper programs (ffmpeg), made by the app in the project folder

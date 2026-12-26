@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Aura Tools
+Comment=Local PDF, image, video, and downloader toolkit
+Exec=bash -c "cd \\"\\$(dirname \\"\\$1\\")\\" && exec bash ./run.command" -- %k
+Icon=applications-utilities
+Terminal=true
+Categories=Utility;
+StartupNotify=true

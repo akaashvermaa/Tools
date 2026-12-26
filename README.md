@@ -13,7 +13,7 @@ It works on **Windows, macOS, and Linux**, and processes your files on your comp
 |---|---|
 | Windows | Double-click **`launch.bat`** for setup. Then double-click **`run.bat`** whenever you want to open Aura. |
 | macOS | Double-click **`run.command`** (or run `./run.sh` in Terminal) |
-| Linux | Run **`./run.sh`** in a terminal |
+| Linux | Double-click **`Aura Tools.desktop`** (or run **`./install-desktop.sh`** once to add Aura Tools to your Application Menu and Desktop, or run **`./run.sh`** in a terminal) |
 
 The first setup needs internet access and may take a few minutes. On Windows, `launch.bat` installs the Python
 packages and ffmpeg, then caches OCR data and the background-removal model where supported. Once setup finishes,
@@ -50,6 +50,7 @@ Keep the terminal open while you use the app. Press **Ctrl+C** or close the term
 
 ### Linux
 
+- Double-click **`Aura Tools.desktop`** in this folder to launch Aura, or run **`./install-desktop.sh`** once to add **Aura Tools** (with its icon) to your Application Menu and Desktop. Run `./install-desktop.sh --uninstall` to remove those shortcuts.
 - Debian / Ubuntu need Python's venv and pip as separate packages:
   `sudo apt install python3 python3-venv python3-pip`. Fedora: `sudo dnf install python3 python3-pip`.
   Arch: `sudo pacman -S python python-pip`. If one is missing, the launcher says exactly what to install.

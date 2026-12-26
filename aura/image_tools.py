@@ -11,7 +11,7 @@ import os
 import threading
 from typing import List, Optional, Tuple
 
-from PIL import Image, ImageChops, ImageOps
+from PIL import ExifTags, Image, ImageChops, ImageOps
 
 from . import deps
 
@@ -155,19 +155,61 @@ def _background_mask(img: Image.Image) -> Image.Image:
     return mask.resize(img.size, Image.Resampling.LANCZOS)
 
 
-def remove_background(data: bytes, name: str) -> bytes:
-    """Keep the foreground as a PNG, respecting the image's existing transparency."""
+def _parse_hex_color(value: Optional[str]) -> Optional[Tuple[int, int, int]]:
+    text = (value or "").strip().lstrip("#")
+    if not text:
+        return None
+    if len(text) != 6 or any(c not in "0123456789abcdefABCDEF" for c in text):
+        raise ValueError("Background color must be a 6-digit hex code like #ffffff.")
+    return int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16)
+
+
+def remove_background(data: bytes, name: str, bg_color: Optional[str] = None) -> bytes:
+    """Keep the foreground as a PNG, optionally composited over a solid RGB hex color."""
     if not BACKGROUND_SUPPORT:
         setup = "launch.bat" if os.name == "nt" else "python3 launch.py --update"
         raise ValueError(f"Background removal needs the optional ONNX Runtime. Run {setup} to try installing it.")
     if _ext(name) not in INPUT_EXTS:
         raise ValueError(f"{name}: unsupported file type.")
+    rgb = _parse_hex_color(bg_color)
     img, icc, _ = open_image(data, name)
     mask = _background_mask(flatten_to_rgb(img))
     out = img.convert("RGBA")
     out.putalpha(ImageChops.multiply(out.getchannel("A"), mask))
+    if rgb is not None:
+        bg = Image.new("RGB", out.size, rgb)
+        bg.paste(out, mask=out.getchannel("A"))
+        out = bg
     out.info.clear()
     return encode(out, "png", icc=icc)
+
+
+def inspect_metadata(data: bytes, name: str = "image") -> dict:
+    """Return basic dimensions, format, and common EXIF / GPS details for an image."""
+    try:
+        raw = Image.open(io.BytesIO(data))
+        raw.load()
+    except Exception:
+        raise ValueError(f"Could not read {name}: unsupported or damaged image.")
+    exif = raw.getexif()
+    tags = {ExifTags.TAGS.get(k, str(k)): v for k, v in exif.items()}
+    has_gps = 0x8825 in exif or "GPSInfo" in tags
+    camera = " ".join(str(x).strip() for x in (tags.get("Make"), tags.get("Model")) if x).strip() or None
+    taken = str(tags.get("DateTimeOriginal") or tags.get("DateTime") or "").strip() or None
+    software = str(tags.get("Software") or "").strip() or None
+    return {
+        "name": os.path.basename(name),
+        "format": raw.format or _ext(name).upper(),
+        "width": raw.width,
+        "height": raw.height,
+        "mode": raw.mode,
+        "size": len(data),
+        "has_exif": bool(len(exif)),
+        "has_gps": has_gps,
+        "camera": camera,
+        "taken": taken,
+        "software": software,
+    }
 
 
 # ── Resize & compress (its own tab) ─────────────────────────────────────────

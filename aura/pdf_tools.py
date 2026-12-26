@@ -141,7 +141,8 @@ def docx_to_pdf_bytes(data: bytes) -> bytes:
             if run.italic:
                 run_text = f"<i>{run_text}</i>"
             fragments.append(run_text)
-        styled_text = "".join(fragments) or text
+        escaped_text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        styled_text = "".join(fragments) or escaped_text
 
         if para.style is not None and para.style.name and para.style.name.startswith("Heading"):
             story.append(Paragraph(styled_text, heading_style))
