@@ -64,8 +64,11 @@ def send_one_or_zip(files, zip_name: str):
 
 
 def form_int(name: str, default: int) -> int:
+    raw = request.form.get(name)
+    if raw is None or raw == "":
+        return default
     try:
-        return int(request.form.get(name, default))
+        return int(raw)
     except (TypeError, ValueError):
         raise ValueError(f"'{name}' must be a number.")
 
@@ -121,6 +124,9 @@ def index():
         audio_bitrates=media_jobs.AUDIO_BITRATES,
         compress_levels=list(media_jobs.COMPRESS_LEVELS),
         max_heights=list(media_jobs.MAX_HEIGHTS),
+        speed_options=media_jobs.SPEED_OPTIONS,
+        rotate_options=media_jobs.ROTATE_OPTIONS,
+        frame_formats=media_jobs.FRAME_FORMATS,
         image_exts=sorted(pdf_tools.IMAGE_EXTS),
         image_max_side=image_tools.MAX_SIDE,
         image_presets=image_tools.PRESETS,
@@ -240,8 +246,16 @@ def api_imgresize():
 @app.post("/api/background")
 def api_background():
     name, data = uploaded_files("file")[0]
-    out = image_tools.remove_background(data, name)
-    return send_bytes(out, f"{pdf_tools.base_of(name)}_transparent.png")
+    bg_color = request.form.get("bg_color", "").strip() or None
+    out = image_tools.remove_background(data, name, bg_color=bg_color)
+    suffix = "bg" if bg_color else "transparent"
+    return send_bytes(out, f"{pdf_tools.base_of(name)}_{suffix}.png")
+
+
+@app.post("/api/imgmeta")
+def api_imgmeta():
+    name, data = uploaded_files("file")[0]
+    return jsonify(image_tools.inspect_metadata(data, name))
 
 
 @app.post("/api/form-image")

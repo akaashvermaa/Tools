@@ -219,34 +219,37 @@ class _Job:
         self.error = None
         self.warning = None       # finished, but not everything (e.g. stopped early)
         self.finished_at = None
+        self._lock = threading.RLock()
 
     def add_log(self, msg: str):
-        self.log.append(msg)
-        del self.log[:-MAX_LOG_LINES]
+        with self._lock:
+            self.log.append(msg)
+            del self.log[:-MAX_LOG_LINES]
 
     def to_dict(self) -> dict:
-        t = self.tracker
-        return {
-            "id": self.id,
-            "status": self.status,
-            "progress": t.progress,
-            "speed": t.current_speed(),
-            "eta": t.current_eta(),
-            "total": t.item_size() if t.item_count == 1 else None,
-            "downloaded": t.bytes_done(),
-            "item_index": t.item_index,
-            "item_count": t.item_count,
-            "item_title": t.item_title,
-            "note": self.note,
-            "skipped": self.skipped,
-            "completed": self.completed,
-            "stopped_early": self.stopped_early,
-            "log": self.log,
-            "files": [os.path.basename(f) for f in self.files],
-            "error": self.error,
-            "warning": self.warning,
-            "saved_to": self.save_dir,
-        }
+        with self._lock:
+            t = self.tracker
+            return {
+                "id": self.id,
+                "status": self.status,
+                "progress": t.progress,
+                "speed": t.current_speed(),
+                "eta": t.current_eta(),
+                "total": t.item_size() if t.item_count == 1 else None,
+                "downloaded": t.bytes_done(),
+                "item_index": t.item_index,
+                "item_count": t.item_count,
+                "item_title": t.item_title,
+                "note": self.note,
+                "skipped": self.skipped,
+                "completed": self.completed,
+                "stopped_early": self.stopped_early,
+                "log": list(self.log),
+                "files": [os.path.basename(f) for f in self.files],
+                "error": self.error,
+                "warning": self.warning,
+                "saved_to": self.save_dir,
+            }
 
 
 def get_job(job_id: str) -> Optional[_Job]:
@@ -326,21 +329,23 @@ def _run(job: _Job, quality: str, container: str, subtitles: bool, playlist: boo
     def progress_hook(d: dict):
         if d.get("status") not in ("downloading", "finished"):
             return
-        job.note = None
-        job.tracker.on_hook(d)
-        job.status = "processing" if job.tracker.streams_finished() else "downloading"
+        with job._lock:
+            job.note = None
+            job.tracker.on_hook(d)
+            job.status = "processing" if job.tracker.streams_finished() else "downloading"
         if d["status"] == "finished":
             job.add_log(f"[OK] Finished: {os.path.basename(d.get('filename', ''))}")
 
     def match_filter(info, incomplete=False):
         # Runs for every video before it is downloaded: stop the whole run if the site has
         # started refusing us, and let the progress tracker know which video is next.
-        if job.abort_reason:
-            raise yt_dlp.utils.DownloadCancelled(job.abort_reason)
-        if not incomplete:
-            job.tracker.start_item(info.get("playlist_index"), info.get("n_entries") or info.get("playlist_count"),
-                                   info.get("title"))
-            job.status = "downloading"
+        with job._lock:
+            if job.abort_reason:
+                raise yt_dlp.utils.DownloadCancelled(job.abort_reason)
+            if not incomplete:
+                job.tracker.start_item(info.get("playlist_index"), info.get("n_entries") or info.get("playlist_count"),
+                                       info.get("title"))
+                job.status = "downloading"
         return None
 
     ydl_opts = {
@@ -389,29 +394,31 @@ def _run(job: _Job, quality: str, container: str, subtitles: bool, playlist: boo
         failure = job.abort_reason or friendly_error(str(e), job.platform)
         job.add_log(f"[ERROR] {e}")
 
-    job.files = [f for f in dict.fromkeys(finished_paths) if os.path.isfile(f)]
-    if subtitles and not job.save_dir and job.files:
-        stems = {os.path.splitext(os.path.basename(path))[0] for path in job.files}
-        job.files.extend(os.path.join(job.dir, name) for name in sorted(os.listdir(job.dir))
-                         if name.endswith(".srt") and name.rsplit(".", 2)[0] in stems
-                         and os.path.isfile(os.path.join(job.dir, name)))
-    failure = failure or job.abort_reason
-    job.stopped_early = bool(failure)
-    if job.files:
-        if failure:
-            job.warning = f"Stopped early after {job.completed} completed download(s). {failure}"
+    files = [f for f in dict.fromkeys(finished_paths) if os.path.isfile(f)]
+    if subtitles and not job.save_dir and files:
+        stems = {os.path.splitext(os.path.basename(path))[0] for path in files}
+        files.extend(os.path.join(job.dir, name) for name in sorted(os.listdir(job.dir))
+                     if name.endswith(".srt") and name.rsplit(".", 2)[0] in stems
+                     and os.path.isfile(os.path.join(job.dir, name)))
+    with job._lock:
+        job.files = files
+        failure = failure or job.abort_reason
+        job.stopped_early = bool(failure)
+        if job.files:
+            if failure:
+                job.warning = f"Stopped early after {job.completed} completed download(s). {failure}"
+            else:
+                job.tracker.finish()
+                if job.skipped:
+                    job.warning = f"{job.skipped} video(s) couldn't be downloaded and were skipped (see Details)."
+            job.add_log(f"[OK] {len(job.files)} file(s) " + (f"saved to {job.save_dir}" if job.save_dir else "ready."))
+            job.status = "done"
         else:
-            job.tracker.finish()
-            if job.skipped:
-                job.warning = f"{job.skipped} video(s) couldn't be downloaded and were skipped (see Details)."
-        job.add_log(f"[OK] {len(job.files)} file(s) " + (f"saved to {job.save_dir}" if job.save_dir else "ready."))
-        job.status = "done"
-    else:
-        job.error = failure or (friendly_error(job.last_error, job.platform) if job.last_error else
-                                "Nothing was downloaded.")
-        job.status = "error"
-    job.note = None
-    job.finished_at = time.time()
+            job.error = failure or (friendly_error(job.last_error, job.platform) if job.last_error else
+                                    "Nothing was downloaded.")
+            job.status = "error"
+        job.note = None
+        job.finished_at = time.time()
 
 
 def _filename_template(platform: str, playlist: bool) -> str:

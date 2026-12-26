@@ -26,12 +26,25 @@ OPERATIONS = {
     "audio": "Extract the audio",
     "trim": "Trim / cut a section",
     "compress": "Make the video smaller",
+    "speed": "Change playback speed",
+    "rotate": "Rotate or flip video",
+    "normalize": "Normalize / boost audio",
+    "frame": "Save a video frame as image",
     "gif": "Make a GIF",
     "mute": "Remove the sound",
 }
 CONVERT_FORMATS = ("mp4", "mkv", "webm", "mp3", "m4a", "wav")
 AUDIO_FORMATS = ("mp3", "m4a", "wav")
 AUDIO_BITRATES = (128, 192, 256, 320)
+SPEED_OPTIONS = ("0.5", "0.75", "1.25", "1.5", "2")
+ROTATE_OPTIONS = {
+    "cw90": ("Rotate 90° clockwise", "transpose=1"),
+    "ccw90": ("Rotate 90° counter-clockwise", "transpose=2"),
+    "180": ("Rotate 180°", "hflip,vflip"),
+    "hflip": ("Flip horizontal", "hflip"),
+    "vflip": ("Flip vertical", "vflip"),
+}
+FRAME_FORMATS = ("png", "jpg")
 COMPRESS_LEVELS = {  # level -> (x264 CRF, AAC kbit/s); higher CRF = smaller, softer picture
     "Light": (24, 128),
     "Balanced": (28, 96),
@@ -144,12 +157,63 @@ def build_command(op: str, params: dict, in_name: str) -> dict:
         level, height = params.get("level", "Balanced"), params.get("max_height", "Original")
         if level not in COMPRESS_LEVELS or height not in MAX_HEIGHTS:
             raise MediaError("Unknown compression level or size.")
+        target_mb = _num(params, "target_mb", 0.0, float, "target size")
+        if target_mb < 0 or target_mb > 4096:
+            raise MediaError("Target size must be between 1 and 4096 MB.")
         crf, abr = COMPRESS_LEVELS[level]
-        opts = ["-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "medium", "-crf", str(crf),
-                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", f"{abr}k", "-movflags", "+faststart"]
         shrink = f"scale=-2:'min({MAX_HEIGHTS[height]},ih)'," if MAX_HEIGHTS[height] else ""  # shrink only, keep the shape
-        opts = ["-vf", shrink + EVEN] + opts
-        plan.update(output_opts=opts, ext="mp4", suffix="_small")
+        opts = ["-vf", shrink + EVEN, "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "medium",
+                "-crf", str(crf), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", f"{abr}k", "-movflags", "+faststart"]
+        plan.update(output_opts=opts, ext="mp4", suffix="_small", target_mb=target_mb, audio_kbps=abr)
+
+    elif op == "speed":
+        rate_str = str(params.get("speed", "1.5")).strip()
+        if rate_str not in SPEED_OPTIONS:
+            raise MediaError("Choose a supported playback speed.")
+        rate = float(rate_str)
+        if is_audio_in:
+            plan.update(output_opts=["-map", "0:a:0", "-af", f"atempo={rate:g}", "-c:a", "libmp3lame", "-b:a", "192k"],
+                        ext="mp3", suffix=f"_{rate_str}x")
+        else:
+            plan.update(output_opts=[
+                "-map", "0:v:0", "-map", "0:a:0?",
+                "-vf", f"setpts={1.0 / rate:.6f}*PTS,{EVEN}",
+                "-af", f"atempo={rate:g}",
+                "-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+            ], ext="mp4", suffix=f"_{rate_str}x")
+
+    elif op == "rotate":
+        if is_audio_in:
+            raise MediaError("Choose a video file to rotate or flip.")
+        direction = params.get("direction", "cw90")
+        if direction not in ROTATE_OPTIONS:
+            raise MediaError("Unknown rotation or flip option.")
+        vf = f"{ROTATE_OPTIONS[direction][1]},{EVEN}"
+        plan.update(output_opts=[
+            "-map", "0:v:0", "-map", "0:a:0?", "-vf", vf,
+            "-c:v", "libx264", "-preset", "medium", "-crf", "22", "-pix_fmt", "yuv420p",
+            "-c:a", "copy", "-movflags", "+faststart",
+        ], ext="mp4", suffix=f"_{direction}")
+
+    elif op == "normalize":
+        if is_audio_in:
+            plan.update(output_opts=["-map", "0:a:0", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
+                                     "-c:a", "libmp3lame", "-b:a", "192k"], ext="mp3", suffix="_normalized")
+        else:
+            plan.update(output_opts=["-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy",
+                                     "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-c:a", "aac", "-b:a", "192k",
+                                     "-movflags", "+faststart"], ext="mp4", suffix="_normalized")
+
+    elif op == "frame":
+        if is_audio_in:
+            raise MediaError("Choose a video file to save a frame from.")
+        start = parse_time(params.get("start") or "0", "timestamp")
+        fmt = params.get("frame_format", "png")
+        if fmt not in FRAME_FORMATS:
+            raise MediaError("Choose PNG or JPG for the frame image.")
+        opts = ["-frames:v", "1"] + (["-q:v", "2"] if fmt == "jpg" else [])
+        plan.update(output_opts=opts, ext=fmt, suffix="_frame", start=start, limit=None)
 
     elif op == "gif":
         if is_audio_in:
@@ -207,25 +271,35 @@ class MediaJob:
         self.cancelled = False
         self.proc: Optional[subprocess.Popen] = None
         self.plan: dict = {}
+        self._lock = threading.RLock()
 
     def cancel(self):
-        self.cancelled = True
-        if self.proc and self.proc.poll() is None:
-            self.proc.terminate()
+        with self._lock:
+            self.cancelled = True
+            proc = self.proc
+        if proc and proc.poll() is None:
+            proc.terminate()
 
     def to_dict(self) -> dict:
-        t = self.tracker
-        return {
-            "id": self.id,
-            "status": self.status,
-            "progress": t.progress,
-            "rate": self.rate,
-            "eta": t.current_eta(),
-            "files": [os.path.basename(f) for f in self.files],
-            "size": os.path.getsize(self.files[0]) if self.files else None,
-            "error": self.error,
-            "log": self.log,
-        }
+        with self._lock:
+            t = self.tracker
+            size = None
+            if self.files:
+                try:
+                    size = os.path.getsize(self.files[0])
+                except OSError:
+                    size = None
+            return {
+                "id": self.id,
+                "status": self.status,
+                "progress": t.progress,
+                "rate": self.rate,
+                "eta": t.current_eta(),
+                "files": [os.path.basename(f) for f in self.files],
+                "size": size,
+                "error": self.error,
+                "log": list(self.log),
+            }
 
 
 def create_job(original_name: str, op: str, params: dict) -> MediaJob:
@@ -259,14 +333,48 @@ def _friendly_failure(lines: List[str]) -> str:
     return "ffmpeg failed: " + " ".join(tail) if tail else "ffmpeg failed."
 
 
+def _probe_duration(path: str, ffmpeg_path: str) -> Optional[float]:
+    ffprobe = os.path.join(os.path.dirname(ffmpeg_path), "ffprobe" + (".exe" if os.name == "nt" else ""))
+    if not os.path.isfile(ffprobe):
+        ffprobe = "ffprobe"
+    try:
+        out = subprocess.run(
+            [ffprobe, "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", path],
+            capture_output=True, text=True, timeout=20,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ).stdout.strip()
+        val = float(out)
+        return val if val > 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
 def _run(job: MediaJob):
     plan = job.plan
+    ffmpeg = deps.FFMPEG.find()
+    output_opts = list(plan["output_opts"])
+    if plan.get("target_mb"):
+        duration = _probe_duration(job.input_path, ffmpeg)
+        if duration:
+            total_kbps = (plan["target_mb"] * 8192.0 * 0.94) / duration  # 6% headroom for container overhead
+            audio_kbps = min(plan.get("audio_kbps", 96), max(48, int(total_kbps * 0.25)))
+            video_kbps = max(120, int(total_kbps - audio_kbps))
+            # Replace CRF with target bitrate + VBV cap so the output lands under target_mb.
+            if "-crf" in output_opts:
+                idx = output_opts.index("-crf")
+                output_opts[idx:idx + 2] = ["-b:v", f"{video_kbps}k", "-maxrate", f"{int(video_kbps * 1.25)}k",
+                                            "-bufsize", f"{int(video_kbps * 2)}k"]
+            if "-b:a" in output_opts:
+                idx = output_opts.index("-b:a")
+                output_opts[idx + 1] = f"{audio_kbps}k"
+
     out_path = os.path.join(job.dir, f"{safe_stem(job.original_name)}{plan['suffix']}.{plan['ext']}")
-    cmd = [deps.FFMPEG.find(), "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats",
+    cmd = [ffmpeg, "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats",
            *plan["input_opts"], "-i", job.input_path]
     if plan["limit"]:
         cmd += ["-t", f"{plan['limit']:g}"]
-    cmd += plan["output_opts"] + [out_path]
+    cmd += output_opts + [out_path]
 
     state = {"duration": None}
     stderr_lines: List[str] = []
@@ -281,44 +389,55 @@ def _run(job: MediaJob):
                 h, mi, s = m.groups()
                 state["duration"] = int(h) * 3600 + int(mi) * 60 + float(s)
 
-    job.status = "working"
+    with job._lock:
+        job.status = "working"
     try:
-        job.proc = subprocess.Popen(
+        proc = subprocess.Popen(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True,
             encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        if job.cancelled:  # cancelled while starting
-            job.proc.terminate()
-        err_thread = threading.Thread(target=read_stderr, args=(job.proc.stderr,), daemon=True)
+        with job._lock:
+            job.proc = proc
+            if job.cancelled:  # cancelled while starting
+                proc.terminate()
+        err_thread = threading.Thread(target=read_stderr, args=(proc.stderr,), daemon=True)
         err_thread.start()
 
-        for line in job.proc.stdout:
+        for line in proc.stdout:
             key, _, value = line.strip().partition("=")
             if key == "speed" and value.endswith("x"):
-                job.rate = value
+                with job._lock:
+                    job.rate = value
             elif key in ("out_time_us", "out_time_ms") and value.lstrip("-").isdigit() and int(value) >= 0:
                 # (out_time_ms is microseconds too, despite the name)
                 expected = plan["limit"] or (max(state["duration"] - plan["start"], 0) if state["duration"] else None)
                 if expected:
-                    job.tracker.on_hook({"status": "downloading", "filename": "out", "downloaded_bytes": int(value) / 1e6,
-                                         "total_bytes": expected, "info_dict": {}})
-        code = job.proc.wait()
+                    with job._lock:
+                        job.tracker.on_hook({"status": "downloading", "filename": "out", "downloaded_bytes": int(value) / 1e6,
+                                             "total_bytes": expected, "info_dict": {}})
+        code = proc.wait()
         err_thread.join(timeout=2)
-        job.log = stderr_lines[-MAX_LOG_LINES:]
+        with job._lock:
+            job.log = stderr_lines[-MAX_LOG_LINES:]
+            cancelled = job.cancelled
 
-        if job.cancelled:
+        if cancelled:
             raise MediaError("Cancelled.")
         if code != 0 or not os.path.isfile(out_path) or os.path.getsize(out_path) == 0:
             raise MediaError(_friendly_failure(stderr_lines))
-        job.files = [out_path]
-        job.tracker.finish()
-        job.status = "done"
+        with job._lock:
+            job.files = [out_path]
+            job.tracker.finish()
+            job.status = "done"
     except MediaError as e:
-        job.status, job.error = "error", str(e)
+        with job._lock:
+            job.status, job.error = "error", str(e)
     except Exception as e:  # e.g. ffmpeg couldn't even be started
-        job.status, job.error = "error", f"Couldn't run ffmpeg: {e}"
+        with job._lock:
+            job.status, job.error = "error", f"Couldn't run ffmpeg: {e}"
     finally:
-        job.rate = None
-        job.finished_at = time.time()
+        with job._lock:
+            job.rate = None
+            job.finished_at = time.time()
         try:
             os.remove(job.input_path)  # the upload is no longer needed
         except OSError:

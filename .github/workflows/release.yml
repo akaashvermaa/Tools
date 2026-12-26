@@ -1,0 +1,109 @@
+name: Build & Release (Windows, macOS, Linux)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Run tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.in
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+  build:
+    name: Build ${{ matrix.label }}
+    needs: test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows (x64)
+            asset: Aura-Tools-windows-x64.zip
+          - os: macos-latest
+            label: macOS (Apple Silicon)
+            asset: Aura-Tools-macos-arm64.zip
+          - os: ubuntu-latest
+            label: Linux (x64)
+            asset: Aura-Tools-linux-x64.tar.gz
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build standalone app
+        run: python build.py
+
+      - name: Package Windows build
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path "dist\Aura Tools" -DestinationPath "${{ matrix.asset }}" -Force
+
+      - name: Package macOS build
+        if: runner.os == 'macOS'
+        run: |
+          cd dist
+          ditto -c -k --sequesterRsrc --keepParent "Aura Tools" "../${{ matrix.asset }}"
+
+      - name: Package Linux build
+        if: runner.os == 'Linux'
+        run: |
+          cat > "dist/Aura Tools/Aura Tools.desktop" <<'EOF'
+          [Desktop Entry]
+          Version=1.0
+          Type=Application
+          Name=Aura Tools
+          Comment=Local PDF, image, video, and downloader toolkit
+          Exec=bash -c "cd \\"\\$(dirname \\"\\$1\\")\\" && exec \\"./Aura Tools\\"" -- %k
+          Icon=applications-utilities
+          Terminal=true
+          Categories=Utility;
+          StartupNotify=true
+          EOF
+          chmod +x "dist/Aura Tools/Aura Tools" "dist/Aura Tools/Aura Tools.desktop"
+          tar -czf "${{ matrix.asset }}" -C dist "Aura Tools"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" release-assets/* \
+            --title "Aura Tools ${GITHUB_REF_NAME}" \
+            --generate-notes

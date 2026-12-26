@@ -121,7 +121,36 @@ function showTab(id) {
   history.replaceState(null, "", `#${id}`);
   setMenu(false);
   window.scrollTo(0, 0);
+  if (id !== "home") recordRecentTool(id);
   if (id === "editor") requestAnimationFrame(() => Editor.redraw());
+}
+
+function recordRecentTool(id) {
+  try {
+    const prev = JSON.parse(localStorage.getItem("aura-recent-tools") || "[]").filter((x) => x !== id);
+    const next = [id, ...prev].slice(0, 4);
+    localStorage.setItem("aura-recent-tools", JSON.stringify(next));
+    renderRecentTools(next);
+  } catch {}
+}
+
+function renderRecentTools(ids) {
+  const box = $("#home-recent"), list = $("#home-recent-list");
+  if (!box || !list) return;
+  let items = ids;
+  if (!items) {
+    try { items = JSON.parse(localStorage.getItem("aura-recent-tools") || "[]"); } catch { items = []; }
+  }
+  const valid = items.filter((id) => $(`.nav-item[data-tab="${id}"]`) && id !== "home");
+  box.hidden = !valid.length;
+  list.replaceChildren(...valid.map((id) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "home-recent-chip";
+    btn.textContent = $(`.nav-item[data-tab="${id}"]`).textContent.trim();
+    btn.addEventListener("click", () => showTab(id));
+    return btn;
+  }));
 }
 $$("[data-tab]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
 $("#menu-btn").addEventListener("click", () => setMenu(true));
@@ -150,6 +179,7 @@ renderThemeToggle();
 function initHomeSearch() {
   const search = $("#home-search");
   const clear = $("#home-search-clear");
+  const kbd = $("#home-kbd");
   const filters = $$("[data-home-filter]");
   const groups = $$("[data-home-group]").map((section) => ({
     section,
@@ -161,6 +191,16 @@ function initHomeSearch() {
   const status = $("#home-search-status");
   let category = "all";
   let matches = [];
+
+  // Populate category counts on filter pills
+  let totalTools = 0;
+  for (const { section, cards } of groups) {
+    totalTools += cards.length;
+    const badge = $(`[data-count="${section.dataset.homeGroup}"]`);
+    if (badge) badge.textContent = String(cards.length);
+  }
+  const allBadge = $('[data-count="all"]');
+  if (allBadge) allBadge.textContent = String(totalTools);
 
   function refresh() {
     const terms = search.value.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
@@ -178,6 +218,7 @@ function initHomeSearch() {
       }
     }
     clear.hidden = !search.value;
+    if (kbd) kbd.hidden = Boolean(search.value);
     $("#home-empty").hidden = matches.length > 0;
     status.textContent = terms.length || category !== "all"
       ? `${matches.length} ${matches.length === 1 ? "tool" : "tools"} found.`
@@ -193,7 +234,10 @@ function initHomeSearch() {
 
   search.addEventListener("input", refresh);
   search.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && search.value) clearSearch();
+    if (event.key === "Escape") {
+      if (search.value) clearSearch();
+      else search.blur();
+    }
     if (event.key === "Enter" && !event.isComposing && matches.length === 1) {
       const [card] = matches;
       card.click();
@@ -203,6 +247,14 @@ function initHomeSearch() {
         heading.focus();
       }
     }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!$("#tab-home").classList.contains("active")) return;
+    const t = event.target;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+    event.preventDefault();
+    search.focus();
   });
   clear.addEventListener("click", clearSearch);
   $("#home-reset").addEventListener("click", () => {
@@ -215,6 +267,7 @@ function initHomeSearch() {
       refresh();
     });
   }
+  renderRecentTools();
   refresh();
 }
 
@@ -315,6 +368,50 @@ $$(".dropzone[data-list]").forEach((zone) => {
   const list = new FileList($(`#${zone.dataset.list}`), { single: "single" in zone.dataset });
   lists[zone.dataset.list] = list;
   bindDropzone(zone, (files) => list.add(files));
+});
+
+/** Send a generated File directly to another tab's file list or the image editor. */
+function sendFileToTab(tabId, file) {
+  showTab(tabId);
+  if (tabId === "editor") {
+    Editor.open(file);
+  } else {
+    const zone = $(`#tab-${tabId} .dropzone[data-list]`);
+    const list = zone && lists[zone.dataset.list];
+    if (list) list.add([file]);
+  }
+  toast(`Sent ${file.name} to ${$(`.nav-item[data-tab="${tabId}"]`)?.textContent.trim() || tabId}.`);
+}
+
+/** Paste screenshots/images from the clipboard directly into the active tab. */
+document.addEventListener("paste", (e) => {
+  const target = e.target;
+  if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+  const items = [...(e.clipboardData?.items || [])];
+  const files = items
+    .filter((it) => it.kind === "file")
+    .map((it) => it.getAsFile())
+    .filter(Boolean)
+    .map((f, idx) => {
+      if (f.name && f.name.includes(".")) return f;
+      const ext = (f.type.split("/")[1] || "png").replace("jpeg", "jpg");
+      return new File([f], `pasted_${idx + 1}.${ext}`, { type: f.type || "image/png" });
+    });
+  if (!files.length) return;
+  const active = $(".tab.active");
+  if (!active) return;
+  if (active.id === "tab-editor") {
+    const img = files.find((f) => f.type.startsWith("image/"));
+    if (img) { e.preventDefault(); Editor.open(img); toast("Pasted image into editor."); }
+    return;
+  }
+  const zone = $(".dropzone[data-list]", active);
+  if (!zone) return;
+  const ok = files.filter((f) => acceptsFile(zone.dataset.accept, f));
+  if (!ok.length) return;
+  e.preventDefault();
+  lists[zone.dataset.list].add("single" in zone.dataset ? ok.slice(0, 1) : ok);
+  toast(`Pasted ${ok.length} file${ok.length > 1 ? "s" : ""} from clipboard.`);
 });
 
 // ── Convert tab ─────────────────────────────────────────────────────────────
@@ -637,11 +734,49 @@ $("#ir-run").addEventListener("click", (e) => {
   });
 });
 
+lists["ir-list"].onChange = async (files) => {
+  const box = $("#ir-meta"), body = $("#ir-meta-body");
+  if (!files.length) { box.hidden = true; return; }
+  const fd = new FormData();
+  fd.append("file", files[0], files[0].name);
+  try {
+    const res = await fetch("/api/imgmeta", { method: "POST", body: fd });
+    if (!res.ok) { box.hidden = true; return; }
+    const m = await res.json();
+    const parts = [`${m.width} × ${m.height} px`, m.format, fmtSize(m.size)];
+    if (m.camera) parts.push(m.camera);
+    if (m.taken) parts.push(`Taken ${m.taken}`);
+    const gps = m.has_gps ? "Location (GPS) data present" : (m.has_exif ? "EXIF present (no GPS)" : "No EXIF metadata");
+    body.textContent = `${m.name}: ${parts.join(" · ")} — ${gps}.`;
+    box.hidden = false;
+  } catch {
+    box.hidden = true;
+  }
+};
+
+let lastBgFile = null;
+$("#background-mode")?.addEventListener("change", () => {
+  $("#background-color").hidden = $("#background-mode").value !== "custom";
+});
+$("#background-send-form")?.addEventListener("click", () => lastBgFile && sendFileToTab("form-image", lastBgFile));
+$("#background-send-resize")?.addEventListener("click", () => lastBgFile && sendFileToTab("imgresize", lastBgFile));
+
 $("#background-run")?.addEventListener("click", (e) => {
   const list = lists["background-list"];
   if (!list.files.length) return toast("Please add an image.", true);
   runTask(e.currentTarget, $("#background-status"), "Removing background…", async () => {
-    const name = await postAndDownload("/api/background", list.formData("file"), "transparent.png");
+    const fd = list.formData("file");
+    const mode = $("#background-mode").value;
+    const bgColor = mode === "custom" ? $("#background-color").value : mode;
+    if (bgColor) fd.append("bg_color", bgColor);
+    const res = await fetch("/api/background", { method: "POST", body: fd });
+    if (!res.ok) throw new Error(await errorFrom(res));
+    const name = filenameFrom(res, "transparent.png");
+    const blob = await res.blob();
+    saveBlob(blob, name);
+    lastBgFile = new File([blob], name, { type: "image/png" });
+    $("#background-send-form").hidden = false;
+    $("#background-send-resize").hidden = false;
     return `Saved ${name}.`;
   });
 });
@@ -757,6 +892,9 @@ function initFormImage() {
   });
   $("#form-image-save").addEventListener("click", () => {
     if (result) saveBlob(result.blob, result.name);
+  });
+  $("#form-image-send-pdf").addEventListener("click", () => {
+    if (result) sendFileToTab("convert", new File([result.blob], result.name, { type: result.blob.type }));
   });
 }
 
@@ -876,7 +1014,23 @@ const Editor = {
     };
   },
 
-  save() {
+  scan() {
+    const src = this.current;
+    this.apply(this.toCanvas(src.width, src.height, (ctx) => {
+      ctx.drawImage(src, 0, 0);
+      const img = ctx.getImageData(0, 0, src.width, src.height);
+      const d = img.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        // High-contrast S-curve for crisp document scan look
+        const v = lum > 185 ? 255 : lum < 95 ? 0 : Math.round(((lum - 95) / 90) * 255);
+        d[i] = d[i + 1] = d[i + 2] = v;
+      }
+      ctx.putImageData(img, 0, 0);
+    }));
+  },
+
+  exportBlob(cb) {
     const type = $("#ed-format").value;
     const out = type === "jpeg"
       ? this.toCanvas(this.current.width, this.current.height, (ctx) => {
@@ -885,10 +1039,19 @@ const Editor = {
           ctx.drawImage(this.current, 0, 0);
         })
       : this.current;
-    out.toBlob((blob) => {
-      saveBlob(blob, `${this.name}_edited.${type === "jpeg" ? "jpg" : "png"}`);
+    const ext = type === "jpeg" ? "jpg" : "png";
+    out.toBlob((blob) => cb(blob, `${this.name}_edited.${ext}`, `image/${type}`), `image/${type}`, 0.95);
+  },
+
+  save() {
+    this.exportBlob((blob, name) => {
+      saveBlob(blob, name);
       toast("Image saved!");
-    }, `image/${type}`, 0.95);
+    });
+  },
+
+  sendTo(tabId) {
+    this.exportBlob((blob, name, mime) => sendFileToTab(tabId, new File([blob], name, { type: mime })));
   },
 };
 
@@ -903,7 +1066,9 @@ $$("[data-ed]").forEach((b) => b.addEventListener("click", () => {
     fliph: () => Editor.flip(true),
     flipv: () => Editor.flip(false),
     crop: () => Editor.crop(),
+    scan: () => Editor.scan(),
     reset: () => Editor.apply(Editor.original),
+    "send-form": () => Editor.sendTo("form-image"),
     save: () => Editor.save(),
   };
   actions[b.dataset.ed]();
@@ -1185,6 +1350,9 @@ $$("[data-downloader]").forEach((section) => {
 const Media = {
   pollTimer: null,
   jobId: null,
+  queue: [],
+  index: 0,
+  cancelled: false,
 
   el(name) { return $(`#mv-${name}`); },
 
@@ -1202,7 +1370,14 @@ const Media = {
     if (op === "convert") set("format", this.el("format").value);
     if (op === "audio") { set("format", this.el("aformat").value); set("bitrate", this.el("bitrate").value); }
     if (op === "trim") { set("start", this.el("start").value); set("end", this.el("end").value); set("mode", this.el("mode").value); }
-    if (op === "compress") { set("level", this.el("level").value); set("max_height", this.el("height").value); }
+    if (op === "compress") {
+      set("level", this.el("level").value);
+      set("max_height", this.el("height").value);
+      if (this.el("targetmb").value) set("target_mb", this.el("targetmb").value);
+    }
+    if (op === "speed") set("speed", this.el("speed").value);
+    if (op === "rotate") set("direction", this.el("direction").value);
+    if (op === "frame") { set("start", this.el("start").value); set("frame_format", this.el("framefmt").value); }
     if (op === "gif") { set("start", this.el("start").value); set("length", this.el("length").value); set("width", this.el("width").value); set("fps", this.el("fps").value); }
     return fd;
   },
@@ -1213,13 +1388,34 @@ const Media = {
     this.el("cancel").disabled = false;
   },
 
-  /** POST the file with real upload progress (fetch can't report it), then follow the job. */
+  prefix() {
+    return this.queue.length > 1 ? `[${this.index + 1}/${this.queue.length}] ` : "";
+  },
+
+  /** POST the files sequentially with upload progress, then follow each job. */
   start() {
     const list = lists["mv-list"];
     if (!list.files.length) return toast("Please add a video or audio file first.", true);
+    this.queue = [...list.files];
+    this.index = 0;
+    this.cancelled = false;
     this.busy(true);
     this.el("progress").hidden = false;
     this.el("files").replaceChildren();
+    this.startNext();
+  },
+
+  startNext() {
+    if (this.cancelled || this.index >= this.queue.length) {
+      this.busy(false);
+      if (!this.cancelled) {
+        const count = this.el("files").children.length;
+        setStatus(this.el("status"), `Done! ${count} file${count === 1 ? "" : "s"} ready below.`, "ok");
+        toast("Done!");
+      }
+      return;
+    }
+    const file = this.queue[this.index];
     this.el("bar").style.width = "0";
     this.el("pct").textContent = this.el("eta").textContent = this.el("rate").textContent = "—";
     this.el("size").textContent = "—";
@@ -1230,7 +1426,7 @@ const Media = {
       if (!e.lengthComputable) return;
       const pct = (e.loaded / e.total) * 100;
       this.el("bar").style.width = `${pct.toFixed(1)}%`;
-      setStatus(status, `Uploading… ${pct.toFixed(0)}% (${fmtSize(e.loaded)} of ${fmtSize(e.total)})`, "busy");
+      setStatus(status, `${this.prefix()}Uploading ${file.name}… ${pct.toFixed(0)}% (${fmtSize(e.loaded)} of ${fmtSize(e.total)})`, "busy");
     };
     xhr.onerror = () => this.fail("Couldn't reach the app. Is it still running?");
     xhr.onload = () => {
@@ -1241,13 +1437,13 @@ const Media = {
       this.el("bar").style.width = "0";
       this.poll();
     };
-    xhr.send(this.formData(list.files[0]));
+    xhr.send(this.formData(file));
   },
 
   fail(message) {
     clearTimeout(this.pollTimer);
     this.busy(false);
-    setStatus(this.el("status"), message, "err");
+    setStatus(this.el("status"), `${this.prefix()}${message}`, "err");
     toast(message, true);
   },
 
@@ -1269,27 +1465,27 @@ const Media = {
     log.textContent = job.log.join("\n");
 
     if (job.status === "done") {
-      this.busy(false);
       this.el("bar").style.width = "100%";
       this.el("pct").textContent = "100%";
       this.el("eta").textContent = "0:00";
       this.el("size").textContent = fmtSize(job.size);
-      setStatus(this.el("status"), "Done! Your file is downloading. Click it below to save it again.", "ok");
-      toast("Done!");
       const href = `/api/media/jobs/${this.jobId}/file`;
       const li = document.createElement("li");
       li.append(Object.assign(document.createElement("a"), { href, className: "name", textContent: job.files[0] }));
-      this.el("files").replaceChildren(li);
-      location.href = href;
+      this.el("files").append(li);
+      if (this.queue.length === 1) location.href = href;
+      this.index += 1;
+      this.startNext();
     } else if (job.status === "error") {
       this.fail(job.error || "Something went wrong.");
     } else {
-      setStatus(this.el("status"), job.progress > 0 ? `Working… ${pct.toFixed(0)}%` : "Working…", "busy");
+      setStatus(this.el("status"), `${this.prefix()}${job.progress > 0 ? `Working… ${pct.toFixed(0)}%` : "Working…"}`, "busy");
       this.pollTimer = setTimeout(() => this.poll(), 600);
     }
   },
 
   async cancel() {
+    this.cancelled = true;
     this.el("cancel").disabled = true;
     if (this.jobId) await fetch(`/api/media/jobs/${this.jobId}/cancel`, { method: "POST" }).catch(() => {});
   },
